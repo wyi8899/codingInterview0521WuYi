@@ -1,371 +1,175 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { fetchProductDetail, addToCart as addToCartApi } from '../api/mock'
-import { trackAddToCart } from '../utils/analytics'
-import CartBadge from './CartBadge.vue'
+import { getProduct, addToCart } from '../api/mock'
 import VariantSelector from './VariantSelector.vue'
 import QuantityControl from './QuantityControl.vue'
-
-const PRODUCT_ID = 'prod-001'
+import productImg from '../assets/hero.png'
 
 const loading = ref(true)
-const error = ref('')
+const errMsg = ref('')
 const product = ref(null)
-const selectedColor = ref('')
-const selectedCapacity = ref('')
-const quantity = ref(1)
-const cartCount = ref(0)
-const adding = ref(false)
-const toast = ref('')
+const color = ref('')
+const capacity = ref('')
+const qty = ref(1)
+const cartNum = ref(0)
+const tip = ref('')
 
-const currentSku = computed(() => {
+const sku = computed(() => {
   if (!product.value) return null
-  return product.value.skus.find(
-    (sku) => sku.color === selectedColor.value && sku.capacity === selectedCapacity.value,
-  )
+  return product.value.skus.find((s) => s.color === color.value && s.capacity === capacity.value)
 })
 
-const isOutOfStock = computed(() => !currentSku.value || currentSku.value.stock <= 0)
+const noStock = computed(() => !sku.value || sku.value.stock <= 0)
 
-const stockLabel = computed(() => {
-  if (!currentSku.value) return ''
-  if (currentSku.value.stock <= 0) return 'Out of stock'
-  if (currentSku.value.stock <= 5) return `Only ${currentSku.value.stock} left`
-  return 'In stock'
+const priceText = computed(() => {
+  if (!sku.value) return '--'
+  return '¥' + sku.value.price
 })
 
-const formattedPrice = computed(() => {
-  if (!currentSku.value) return '--'
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-  }).format(currentSku.value.price)
+watch(sku, (val) => {
+  if (!val || val.stock <= 0) {
+    qty.value = 1
+    return
+  }
+  if (qty.value > val.stock) qty.value = val.stock
 })
 
-const productImage = computed(() => {
-  if (!product.value || !selectedColor.value) return ''
-  return product.value.images[selectedColor.value] || Object.values(product.value.images)[0]
-})
-
-watch(currentSku, (sku) => {
-  if (!sku) return
-  quantity.value = Math.min(Math.max(quantity.value, 1), Math.max(sku.stock, 1))
-})
-
-async function loadProduct() {
+async function load() {
   loading.value = true
-  error.value = ''
-
+  errMsg.value = ''
   try {
-    const data = await fetchProductDetail(PRODUCT_ID)
-    product.value = data
-    selectedColor.value = data.variants.colors[0].id
-    selectedCapacity.value = data.variants.capacities[0].id
-    quantity.value = 1
-  } catch (err) {
-    error.value = err.message || 'Something went wrong.'
+    product.value = await getProduct('1001')
+    color.value = product.value.variants.colors[0].id
+    capacity.value = product.value.variants.capacities[0].id
+  } catch (e) {
+    errMsg.value = e.message || '加载失败'
   } finally {
     loading.value = false
   }
 }
 
-function showToast(message) {
-  toast.value = message
-  window.setTimeout(() => {
-    toast.value = ''
-  }, 2800)
-}
-
-async function handleAddToCart() {
-  if (!currentSku.value || isOutOfStock.value || adding.value) return
-
-  adding.value = true
-
+async function onAddCart() {
+  if (noStock.value || !sku.value) return
   try {
-    const result = await addToCartApi({
-      skuId: currentSku.value.id,
-      quantity: quantity.value,
-    })
-
-    cartCount.value += quantity.value
-    trackAddToCart({
-      productId: product.value.id,
-      skuId: currentSku.value.id,
-      quantity: quantity.value,
-      price: currentSku.value.price,
-    })
-    showToast(result.message)
-  } catch (err) {
-    showToast(err.message || 'Failed to add to cart.')
-  } finally {
-    adding.value = false
+    await addToCart(sku.value.id, qty.value)
+    cartNum.value += qty.value
+    tip.value = '已加入购物车'
+    setTimeout(() => { tip.value = '' }, 2000)
+  } catch (e) {
+    tip.value = e.message
+    setTimeout(() => { tip.value = '' }, 2000)
   }
 }
 
-onMounted(loadProduct)
+onMounted(load)
 </script>
 
 <template>
-  <div class="pdp">
-    <header class="pdp__header">
-      <h1 class="pdp__brand">ShopDemo</h1>
-      <CartBadge :count="cartCount" />
+  <div class="wrap">
+    <header>
+      <span>商城 Demo</span>
+      <span class="cart">购物车 {{ cartNum }}</span>
     </header>
 
-    <div v-if="loading" class="pdp__state">
-      <div class="pdp__spinner" aria-hidden="true"></div>
-      <p>Loading product...</p>
+    <div v-if="loading" class="center">加载中...</div>
+    <div v-else-if="errMsg" class="center">
+      <p>{{ errMsg }}</p>
+      <button @click="load">重试</button>
     </div>
 
-    <div v-else-if="error" class="pdp__state pdp__state--error">
-      <p>{{ error }}</p>
-      <button type="button" class="pdp__retry" @click="loadProduct">Retry</button>
-    </div>
+    <div v-else class="main">
+      <img :src="productImg" :alt="product.name" class="pic" />
 
-    <main v-else class="pdp__content">
-      <section class="pdp__gallery">
-        <img
-          :src="productImage"
-          :alt="product.name"
-          class="pdp__image"
-          loading="lazy"
-          width="800"
-          height="800"
-        />
-      </section>
+      <div class="info">
+        <h1>{{ product.name }}</h1>
+        <div class="price">{{ priceText }}</div>
+        <div class="stock" :class="{ red: noStock }">
+          {{ noStock ? '无货' : `库存 ${sku.stock}` }}
+        </div>
 
-      <section class="pdp__info">
-        <h2 class="pdp__title">{{ product.name }}</h2>
-        <p class="pdp__price">{{ formattedPrice }}</p>
-        <p
-          class="pdp__stock"
-          :class="{
-            'pdp__stock--out': isOutOfStock,
-            'pdp__stock--low': !isOutOfStock && currentSku?.stock <= 5,
-          }"
-        >
-          {{ stockLabel }}
-        </p>
+        <VariantSelector v-model="color" label="颜色" :options="product.variants.colors" />
+        <VariantSelector v-model="capacity" label="规格" :options="product.variants.capacities" />
 
-        <VariantSelector
-          v-model="selectedColor"
-          label="Color"
-          :options="product.variants.colors"
-        />
+        <QuantityControl v-model="qty" :max="sku?.stock || 1" :disabled="noStock" />
 
-        <VariantSelector
-          v-model="selectedCapacity"
-          label="Capacity"
-          :options="product.variants.capacities"
-        />
-
-        <QuantityControl
-          v-model="quantity"
-          :max="Math.max(currentSku?.stock || 1, 1)"
-          :disabled="isOutOfStock"
-        />
-
-        <button
-          type="button"
-          class="pdp__add-btn"
-          :disabled="isOutOfStock || adding"
-          @click="handleAddToCart"
-        >
-          {{ isOutOfStock ? 'Out of Stock' : adding ? 'Adding...' : 'Add to Cart' }}
+        <button class="add" :disabled="noStock" @click="onAddCart">
+          {{ noStock ? '暂时无货' : '加入购物车' }}
         </button>
 
-        <article class="pdp__description">
-          <h3>Description</h3>
+        <div class="desc">
+          <h3>商品介绍</h3>
           <p>{{ product.description }}</p>
-        </article>
-      </section>
-    </main>
+        </div>
+      </div>
+    </div>
 
-    <Transition name="toast">
-      <div v-if="toast" class="pdp__toast" role="status">{{ toast }}</div>
-    </Transition>
+    <div v-if="tip" class="tip">{{ tip }}</div>
   </div>
 </template>
 
 <style scoped>
-.pdp {
-  max-width: 1100px;
+.wrap {
+  max-width: 960px;
   margin: 0 auto;
-  padding: 24px 20px 48px;
+  padding: 20px;
 }
-
-.pdp__header {
+header {
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  margin-bottom: 32px;
-  padding-bottom: 16px;
+  margin-bottom: 24px;
+  padding-bottom: 12px;
   border-bottom: 1px solid #eee;
 }
-
-.pdp__brand {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-  color: #1a1a2e;
-}
-
-.pdp__state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  padding: 80px 20px;
+.cart { color: #666; }
+.center {
+  text-align: center;
+  padding: 60px 0;
   color: #666;
 }
-
-.pdp__state--error {
-  color: #c0392b;
-}
-
-.pdp__spinner {
-  width: 40px;
-  height: 40px;
-  border: 3px solid #eee;
-  border-top-color: #1a1a2e;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.pdp__retry {
-  padding: 10px 20px;
-  border: none;
-  border-radius: 8px;
-  background: #1a1a2e;
-  color: #fff;
-  cursor: pointer;
-}
-
-.pdp__content {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 48px;
-}
-
-.pdp__gallery {
-  background: #f8f8f8;
-  border-radius: 16px;
-  overflow: hidden;
-}
-
-.pdp__image {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 1;
-  object-fit: cover;
-}
-
-.pdp__info {
+.main {
   display: flex;
-  flex-direction: column;
-  gap: 20px;
+  gap: 32px;
 }
-
-.pdp__title {
-  margin: 0;
-  font-size: 28px;
-  line-height: 1.3;
-  color: #1a1a2e;
+.pic {
+  width: 360px;
+  height: 360px;
+  object-fit: cover;
+  background: #f5f5f5;
 }
-
-.pdp__price {
-  margin: 0;
-  font-size: 26px;
-  font-weight: 700;
-  color: #e94560;
-}
-
-.pdp__stock {
-  margin: -8px 0 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: #27ae60;
-}
-
-.pdp__stock--low {
-  color: #e67e22;
-}
-
-.pdp__stock--out {
-  color: #c0392b;
-}
-
-.pdp__add-btn {
+.info { flex: 1; }
+h1 { margin: 0 0 12px; font-size: 22px; }
+.price { font-size: 24px; color: #e44; font-weight: bold; margin-bottom: 8px; }
+.stock { font-size: 13px; color: #090; margin-bottom: 12px; }
+.stock.red { color: #c00; }
+.add {
   margin-top: 8px;
-  padding: 16px 24px;
+  padding: 10px 28px;
+  background: #333;
+  color: #fff;
   border: none;
-  border-radius: 10px;
-  background: #1a1a2e;
-  color: #fff;
-  font-size: 16px;
-  font-weight: 600;
   cursor: pointer;
-  transition: opacity 0.15s;
 }
-
-.pdp__add-btn:disabled {
-  background: #bbb;
-  cursor: not-allowed;
-}
-
-.pdp__description {
-  margin-top: 12px;
-  padding-top: 20px;
+.add:disabled { background: #aaa; cursor: not-allowed; }
+.desc {
+  margin-top: 24px;
+  padding-top: 16px;
   border-top: 1px solid #eee;
-}
-
-.pdp__description h3 {
-  margin: 0 0 10px;
-  font-size: 16px;
-}
-
-.pdp__description p {
-  margin: 0;
-  line-height: 1.7;
-  color: #555;
-}
-
-.pdp__toast {
-  position: fixed;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 14px 24px;
-  border-radius: 10px;
-  background: #1a1a2e;
-  color: #fff;
+  color: #666;
   font-size: 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-  z-index: 100;
 }
-
-.toast-enter-active,
-.toast-leave-active {
-  transition: opacity 0.25s, transform 0.25s;
+.desc h3 { margin: 0 0 8px; font-size: 15px; color: #333; }
+.tip {
+  position: fixed;
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  background: rgba(0,0,0,.75);
+  color: #fff;
+  padding: 10px 20px;
+  border-radius: 4px;
 }
-
-.toast-enter-from,
-.toast-leave-to {
-  opacity: 0;
-  transform: translateX(-50%) translateY(12px);
-}
-
 @media (max-width: 768px) {
-  .pdp__content {
-    grid-template-columns: 1fr;
-    gap: 24px;
-  }
+  .main { flex-direction: column; }
+  .pic { width: 100%; height: auto; }
 }
 </style>

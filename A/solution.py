@@ -1,28 +1,15 @@
 import sys
 
+lines = sys.stdin.read().split()
+t = int(lines[0])
+i = 1
+out = []
 
-def total_energy(x: int, n: int) -> int:
-    """Alternating sequence x, -x, x, -x, ... starting with x."""
-    return x if n % 2 == 1 else 0
+for _ in range(t):
+    x = int(lines[i])
+    n = int(lines[i + 1])
+    i += 2
+    # 奇数个波：x,-x,x... 最后剩一个 x；偶数个互相抵消为 0
+    out.append(str(x if n % 2 else 0))
 
-
-def main() -> None:
-    data = sys.stdin.read().strip().split()
-    if not data:
-        return
-
-    t = int(data[0])
-    idx = 1
-    results = []
-
-    for _ in range(t):
-        x = int(data[idx])
-        n = int(data[idx + 1])
-        idx += 2
-        results.append(str(total_energy(x, n)))
-
-    sys.stdout.write("\n".join(results))
-
-
-if __name__ == "__main__":
-    main()
+print('\n'.join(out))

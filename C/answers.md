@@ -1,150 +1,55 @@
-# Task C — Xero API Questions
+# C. API Questions
 
-## C1. How would you prove that our Xero API connection is working before checking invoices?
+## C1
 
-Before touching invoice data, I would verify the integration end-to-end at the **connection and authorization layer**:
+先别急着查 invoice，确认连接本身没问题：
 
-1. **OAuth token health**
-   - Confirm we have a valid access token (not expired) and, if needed, refresh it successfully with the stored refresh token.
-   - Decode or inspect token metadata (expiry, scopes/permissions) to ensure accounting scopes are granted.
+1. 看 access token 有没有过期，过期就先 refresh。
+2. 调 `GET /connections`，确认能拿到 tenant，且 tenantId 是我们期望的那个组织。
+3. 再调个轻量接口做 smoke test，比如 `GET /Organisation`，带上 `Authorization` 和 `xero-tenant-id`，返回 200 基本就说明 OAuth、租户、Accounting API 都通了。
 
-2. **`GET /connections`**
-   - Call the [Connections endpoint](https://developer.xero.com/documentation/api/accounting/overview) to confirm the tenant is linked and the app can see at least one authorized organisation.
-   - Validate the expected `tenantId` is present in the response.
+## C2
 
-3. **Lightweight authenticated ping**
-   - Call a low-risk, read-only endpoint such as `GET /Organisation` for the target tenant.
-   - A `200` response with organisation metadata proves: credentials are valid, tenant access works, and the Accounting API is reachable.
+`/connections` 能过说明授权和租户绑定 OK，Invoices 失败多半是请求 Invoice 这一层的问题：
 
-4. **Operational checks**
-   - Log correlation IDs / `xero-correlation-id` for support.
-   - Record latency and HTTP status in monitoring so failures are visible before invoice sync jobs run.
+- header 是否齐全：`Authorization`、`xero-tenant-id`、`Accept`
+- scope 够不够读 invoice（比如 `accounting.transactions.read`）
+- URL 有没有写错，应是 `https://api.xero.com/api.xro/2.0/Invoices`
+- query 里的 `where` / `page` 是否写错导致 400
+- `xero-tenant-id` 是否跟 `/connections` 返回的不一致
+- 看 response body，Xero 会返回具体错误信息，别只看 status code
+- 如果是 429/403 要分开处理，不是同一种问题
 
-Only after these checks pass would I proceed to invoice retrieval.
+## C3
 
----
-
-## C2. If `/connections` works but `GET /Invoices` fails, what would you check?
-
-`/connections` succeeding means OAuth and tenant linking are fine; the failure is likely **scope, tenant context, request shape, or invoice-specific permissions**.
-
-I would check:
-
-1. **Required headers**
-   - `Authorization: Bearer <access_token>`
-   - `xero-tenant-id: <tenantId from /connections>`
-   - Correct `Accept: application/json`
-
-2. **OAuth scopes**
-   - Invoice reads typically require accounting read scope (e.g. `accounting.transactions.read` or broader `accounting.transactions` depending on app setup).
-   - Re-authorize if scopes were upgraded after the original consent.
-
-3. **Endpoint URL and API version**
-   - Base URL: `https://api.xero.com/api.xro/2.0/Invoices`
-   - Typos, wrong environment, or missing `/api.xro/2.0` prefix.
-
-4. **Query parameters**
-   - Invalid `where`, `order`, or `page` filters can cause `400`.
-   - Overly restrictive filters returning empty vs actual error — inspect response body.
-
-5. **Tenant mismatch**
-   - Token may be valid but `xero-tenant-id` points to a different org than expected.
-
-6. **Rate limits / plan limits**
-   - `429` vs `403` vs `401` — each implies different handling (see C5).
-
-7. **Xero status and app config**
-   - Check [Xero status page](https://status.developer.xero.com/) and app redirect URI / client ID alignment.
-
-8. **Response body**
-   - Xero returns structured validation errors; log full payload, not just status code.
-
----
-
-## C3. What endpoint would you call to check invoices?
-
-Use the Accounting API **Invoices** collection endpoint:
+查 invoice 列表：
 
 ```
 GET https://api.xero.com/api.xro/2.0/Invoices
 ```
 
-With headers:
+需要带 token 和 `xero-tenant-id`。可按需加 `where`、`page` 做筛选分页。
 
-```
-Authorization: Bearer <access_token>
-xero-tenant-id: <tenant_id>
-Accept: application/json
-```
+## C4
 
-Common optional query params:
-
-- `where=Status=="AUTHORISED"` — filter by status
-- `order=Date DESC`
-- `page=1` — pagination
-
-For a minimal smoke test, a plain `GET /Invoices` with no filter (or a small `page` size) is enough to confirm read access.
-
-Reference: [Xero Invoices API](https://developer.xero.com/documentation/api/accounting/invoices)
-
----
-
-## C4. How would you check one specific invoice?
-
-Retrieve a single invoice by its Xero invoice ID:
+查单张 invoice，知道 InvoiceID 的话：
 
 ```
 GET https://api.xero.com/api.xro/2.0/Invoices/{InvoiceID}
 ```
 
-Or by invoice number if that is what we store locally:
+如果本地存的是发票号，可以用：
 
 ```
-GET https://api.xero.com/api.xro/2.0/Invoices?where=InvoiceNumber=="INV-001"
+GET /Invoices?where=InvoiceNumber=="INV-001"
 ```
 
-Steps:
+## C5
 
-1. Resolve the identifier we store (Xero `InvoiceID` GUID vs `InvoiceNumber`).
-2. Send the GET with the same auth headers and correct `xero-tenant-id`.
-3. Assert `200`, parse `Invoices[0]` (for where query) or the single invoice object.
-4. Compare key fields (status, total, contact, line items) against our system record.
+429 是限流，不能直接当 fatal error：
 
-If the invoice is missing, distinguish **404 / empty result** (deleted, wrong tenant, wrong ID) from permission errors.
-
----
-
-## C5. If the invoice API returns 429, how should the backend handle it?
-
-HTTP **429 Too Many Requests** means we hit Xero rate limits. The backend should **back off and retry safely**, not fail the whole sync permanently.
-
-Recommended handling:
-
-1. **Read rate-limit headers**
-   - Inspect `Retry-After`, `X-Rate-Limit-Problem`, `X-Minutely-Remaining`, etc., when present.
-
-2. **Exponential backoff with jitter**
-   - Retry after increasing delays (e.g. 1s → 2s → 4s … capped).
-   - Add random jitter to avoid thundering herd across workers.
-
-3. **Limit retries**
-   - Max attempts (e.g. 5); then mark job as deferred/failed with alert.
-
-4. **Queue and throttle**
-   - Push invoice fetches onto a rate-limited job queue.
-   - Enforce per-tenant/per-app concurrency limits globally.
-
-5. **Idempotency**
-   - Retries must not duplicate side effects (reads are safe; writes need idempotency keys).
-
-6. **Observability**
-   - Metric: 429 count, retry success rate, queue depth.
-   - Alert if sustained 429s indicate we need higher limits or batching.
-
-7. **User-facing behaviour**
-   - Return a graceful “temporarily unavailable, try again” for synchronous requests.
-   - For background sync, reschedule rather than dropping data.
-
-8. **Long-term**
-   - Batch where possible, cache invoice lists, use webhooks for changes instead of polling aggressively.
-   - Request a rate-limit increase from Xero if legitimately needed.
+- 读 `Retry-After` 等 header，按提示等待
+- 指数退避重试，加随机 jitter，限制最大重试次数
+- 后台任务进队列，控制并发，别所有 worker 一起撞限流
+- 读接口重试问题不大，写接口要注意幂等
+- 同步接口给用户友好提示；异步任务延后执行即可

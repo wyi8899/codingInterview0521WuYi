@@ -1,104 +1,35 @@
 <script setup>
-import { computed } from 'vue'
-
 const props = defineProps({
-  modelValue: {
-    type: Number,
-    required: true,
-  },
-  max: {
-    type: Number,
-    required: true,
-  },
-  disabled: {
-    type: Boolean,
-    default: false,
-  },
+  modelValue: Number,
+  max: Number,
+  disabled: Boolean,
 })
-
 const emit = defineEmits(['update:modelValue'])
-
-const canDecrease = computed(() => !props.disabled && props.modelValue > 1)
-const canIncrease = computed(() => !props.disabled && props.modelValue < props.max)
-
-function decrease() {
-  if (canDecrease.value) {
-    emit('update:modelValue', props.modelValue - 1)
-  }
-}
-
-function increase() {
-  if (canIncrease.value) {
-    emit('update:modelValue', props.modelValue + 1)
-  }
-}
 </script>
 
 <template>
-  <div class="quantity-control">
-    <span class="quantity-control__label">Quantity</span>
-    <div class="quantity-control__group">
-      <button
-        type="button"
-        class="quantity-control__btn"
-        :disabled="!canDecrease"
-        aria-label="Decrease quantity"
-        @click="decrease"
-      >
-        −
-      </button>
-      <span class="quantity-control__value" aria-live="polite">{{ modelValue }}</span>
-      <button
-        type="button"
-        class="quantity-control__btn"
-        :disabled="!canIncrease"
-        aria-label="Increase quantity"
-        @click="increase"
-      >
-        +
-      </button>
-    </div>
+  <div class="qty">
+    <span>数量</span>
+    <button type="button" :disabled="disabled || modelValue <= 1" @click="emit('update:modelValue', modelValue - 1)">-</button>
+    <span class="num">{{ modelValue }}</span>
+    <button type="button" :disabled="disabled || modelValue >= max" @click="emit('update:modelValue', modelValue + 1)">+</button>
   </div>
 </template>
 
 <style scoped>
-.quantity-control {
+.qty {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
+  margin: 16px 0;
 }
-
-.quantity-control__label {
-  font-size: 14px;
-  font-weight: 600;
-  color: #444;
-}
-
-.quantity-control__group {
-  display: inline-flex;
-  align-items: center;
-  border: 2px solid #ddd;
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-.quantity-control__btn {
-  width: 40px;
-  height: 40px;
-  border: none;
-  background: #f7f7f7;
-  font-size: 20px;
+button {
+  width: 32px;
+  height: 32px;
+  border: 1px solid #ccc;
+  background: #fff;
   cursor: pointer;
 }
-
-.quantity-control__btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.quantity-control__value {
-  min-width: 44px;
-  text-align: center;
-  font-weight: 600;
-}
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+.num { min-width: 24px; text-align: center; }
 </style>
