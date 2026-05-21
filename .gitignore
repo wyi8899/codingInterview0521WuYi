@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Build
+frontend/dist/
+
+# OS
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Env
+.env
+.env.*

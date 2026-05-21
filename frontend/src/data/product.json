@@ -1,0 +1,49 @@
+{
+  "id": "prod-001",
+  "name": "AeroSound Pro Wireless Headphones",
+  "description": "Experience studio-quality sound with active noise cancellation, 40-hour battery life, and ultra-soft memory foam ear cushions. Perfect for travel, work, and everyday listening.",
+  "images": {
+    "black": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&h=800&fit=crop",
+    "white": "https://images.unsplash.com/photo-1484704849700-f032a568e944?w=800&h=800&fit=crop"
+  },
+  "variants": {
+    "colors": [
+      { "id": "black", "label": "Midnight Black" },
+      { "id": "white", "label": "Pearl White" }
+    ],
+    "capacities": [
+      { "id": "standard", "label": "Standard (40h)" },
+      { "id": "max", "label": "Max Battery (60h)" }
+    ]
+  },
+  "skus": [
+    {
+      "id": "sku-black-standard",
+      "color": "black",
+      "capacity": "standard",
+      "price": 299.0,
+      "stock": 12
+    },
+    {
+      "id": "sku-black-max",
+      "color": "black",
+      "capacity": "max",
+      "price": 349.0,
+      "stock": 0
+    },
+    {
+      "id": "sku-white-standard",
+      "color": "white",
+      "capacity": "standard",
+      "price": 299.0,
+      "stock": 5
+    },
+    {
+      "id": "sku-white-max",
+      "color": "white",
+      "capacity": "max",
+      "price": 349.0,
+      "stock": 8
+    }
+  ]
+}
